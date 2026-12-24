@@ -89,7 +89,9 @@ for_window [class="gif_overlay"] floating enable, sticky enable
 bindsym $mod+g exec pkill -USR1 -f gif_overlay.py
 ```
 
-종료는 `pkill -f gif_overlay.py`. 처음 위치를 잡을 때는 `--edit`로 시작해서 드래그하면 됩니다.
+릴리스 빌드본을 쓴다면 프로세스 이름이 다르므로 `pkill -USR1 -n -x GifOverlay`를 사용하세요. (`-n`을 빼면 두 번 토글될 수 있습니다.)
+
+종료는 `pkill -f gif_overlay.py` (빌드본은 `pkill -x GifOverlay`). 처음 위치를 잡을 때는 `--edit`로 시작해서 드래그하면 됩니다.
 
 ### macOS
 best-effort 지원입니다. 전체화면 앱 위에 띄우거나 모든 데스크톱(Spaces)에 고정하는 기능은 아직 없습니다.

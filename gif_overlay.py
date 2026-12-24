@@ -11,6 +11,7 @@ PySide6가 없으면 처음 실행할 때 자동으로 설치한다. (자세한 
 import argparse
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -66,9 +67,15 @@ def _bootstrap_venv(missing):
     venv_dir = config_dir() / "venv"
     vpy = venv_dir / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
 
-    if not vpy.exists():
+    # 이전 실행에서 만들다 만 venv(pip 없음)가 남아 있을 수 있으므로 pip까지 확인한다
+    ready = vpy.exists() and subprocess.run(
+        [str(vpy), "-m", "pip", "--version"],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+    if not ready:
+        shutil.rmtree(venv_dir, ignore_errors=True)
         venv_dir.parent.mkdir(parents=True, exist_ok=True)
         if subprocess.run([sys.executable, "-m", "venv", str(venv_dir)]).returncode != 0:
+            shutil.rmtree(venv_dir, ignore_errors=True)
             _notify("GIF Overlay",
                     "venv를 만들 수 없어요. 배포판에서 venv 패키지를 먼저 설치해 주세요.\n"
                     "예) Debian/Ubuntu: sudo apt install python3-venv\n"
@@ -270,6 +277,7 @@ class Controller:
     def __init__(self, app):
         self.app = app
         self.overlays = []
+        self.unloaded = []  # 지금은 못 열었지만 설정에는 남겨 둘 항목
         self.edit_mode = False
 
         # icon.ico가 있으면(빌드본에는 번들됨) 트레이 아이콘으로 쓰고, 없으면 기본 아이콘
@@ -285,9 +293,16 @@ class Controller:
         self.tray.show()
 
         if not QSystemTrayIcon.isSystemTrayAvailable():
+            # 빌드본은 프로세스 이름이 다르다. onefile 빌드는 부모/자식 두 프로세스라서
+            # -n(가장 최근 것)으로 자식에게만 보내야 토글이 두 번 되지 않는다.
+            if getattr(sys, "frozen", False):
+                name = Path(sys.executable).name
+                toggle_cmd, quit_cmd = f"pkill -USR1 -n -x {name}", f"pkill -x {name}"
+            else:
+                toggle_cmd, quit_cmd = "pkill -USR1 -f gif_overlay.py", "pkill -f gif_overlay.py"
             print("[GIF Overlay] 시스템 트레이를 찾을 수 없어요 (waybar/i3bar 등에 트레이 모듈이 필요).\n"
-                  "  - 편집 모드 토글:  pkill -USR1 -f gif_overlay.py   (WM 단축키에 걸어두세요)\n"
-                  "  - 종료:            pkill -f gif_overlay.py")
+                  f"  - 편집 모드 토글:  {toggle_cmd}   (WM 단축키에 걸어두세요)\n"
+                  f"  - 종료:            {quit_cmd}")
 
         # 다른 '항상 위' 창에 가려지는 걸 막기 위해 주기적으로 맨 위로 올린다
         self.raise_timer = QTimer()
@@ -310,6 +325,7 @@ class Controller:
             print("[GIF Overlay]", msg)
             self.tray.showMessage("GIF 오류", msg)
             return None
+        self.unloaded = [i for i in self.unloaded if i.get("path") != overlay.path]
         overlay.changed.connect(self.save)
         if self.edit_mode:
             overlay.set_edit_mode(True)
@@ -350,7 +366,7 @@ class Controller:
     def save(self):
         try:
             CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
-            data = [o.to_dict() for o in self.overlays]
+            data = [o.to_dict() for o in self.overlays] + self.unloaded
             CONFIG_PATH.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
         except OSError as e:
             print("설정 저장 실패:", e)
@@ -361,14 +377,17 @@ class Controller:
         except (OSError, ValueError):
             return
         for item in items:
-            if Path(item.get("path", "")).exists():
-                self.add_gif(
+            overlay = None
+            if Path(item.get("path", "")).is_file():
+                overlay = self.add_gif(
                     item["path"],
                     x=item.get("x", 100),
                     y=item.get("y", 100),
                     scale=item.get("scale", 1.0),
                     opacity=item.get("opacity", 1.0),
                 )
+            if overlay is None:
+                self.unloaded.append(item)
 
     # ---- 트레이 메뉴 ----
     def rebuild_menu(self):
@@ -431,11 +450,12 @@ def main():
 
     ctrl = Controller(app)
 
-    if args.gifs:
-        for p in args.gifs:
-            ctrl.add_gif(p)
+    for p in args.gifs:
+        ctrl.add_gif(p)
+    if ctrl.overlays:
         ctrl.save()
     else:
+        # 인자가 없거나 전부 열지 못한 경우: 저장된 설정을 건드리지 않고 불러온다
         ctrl.load()
         if not ctrl.overlays:
             ctrl.prompt_add()
