@@ -20,7 +20,7 @@
 
 ### 방법 1: 빌드된 파일 받기 (Releases)
 
-[Releases](../../releases)에서 OS에 맞는 파일을 받아 실행하세요. Python이 필요 없습니다.
+[Releases](https://github.com/haaru0825/gif_overlay/releases/latest)에서 OS에 맞는 파일을 받아 실행하세요. Python이 필요 없습니다.
 
 | OS | 파일 |
 |----|------|
